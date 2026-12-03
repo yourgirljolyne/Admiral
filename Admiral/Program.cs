@@ -13,6 +13,14 @@ internal static class Program
             return ScreenStep(dir == "back" ? -1 : 1).GetAwaiter().GetResult();
         }
 
+        // "Admiral mouse [seconds]": run only the mouse engine for a while, logging to the console (for testing).
+        if (args is ["mouse", ..])
+        {
+            AttachConsole(-1);
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+            return MouseTest(args.Length > 1 ? int.Parse(args[1]) : 60).GetAwaiter().GetResult();
+        }
+
         ApplicationConfiguration.Initialize();
         // Errors on the tray's thread go to the log instead of vanishing.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -37,6 +45,15 @@ internal static class Program
         await switcher.StepAsync(dir);
         await screen.CloseAsync();
         Console.WriteLine(switcher.Status);
+        return 0;
+    }
+
+    private static async Task<int> MouseTest(int seconds)
+    {
+        using var engine = new MouseEngine { Verbose = true, Log = s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}") };
+        engine.Start();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        await engine.StopAsync();
         return 0;
     }
 

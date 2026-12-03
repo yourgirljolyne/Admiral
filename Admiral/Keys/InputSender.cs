@@ -78,13 +78,23 @@ internal static class InputSender
 
     private const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2;
 
+    /// <summary>What the last SendInput call returned (1 = accepted) and its Win32 error, for diagnostics.</summary>
+    public static uint LastResult { get; private set; }
+    public static int LastError { get; private set; }
+
+    private static void Send(INPUT i)
+    {
+        LastResult = SendInput(1, [i], Marshal.SizeOf<INPUT>());
+        LastError = LastResult == 0 ? Marshal.GetLastWin32Error() : 0;
+    }
+
     private static void SendKey(ushort vk, bool ext, bool up)
     {
         var i = new INPUT { type = INPUT_KEYBOARD };
         i.u.ki.wVk = vk;
         i.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
         i.u.ki.dwFlags = (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
-        SendInput(1, [i], Marshal.SizeOf<INPUT>());
+        Send(i);
     }
 
     private static void Mouse(int dx, int dy, uint data, uint flags)
@@ -94,7 +104,7 @@ internal static class InputSender
         i.u.mi.dy = dy;
         i.u.mi.mouseData = data;
         i.u.mi.dwFlags = flags;
-        SendInput(1, [i], Marshal.SizeOf<INPUT>());
+        Send(i);
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public InputUnion u; }

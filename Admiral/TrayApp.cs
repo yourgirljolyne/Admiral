@@ -6,7 +6,8 @@ namespace Admiral;
 /// The one background program for the VANGUARD AIR 99, with one tray icon. It runs:
 /// - the key engine: DeckMapper's custom keys while the keyboard is in software mode (SignalRGB);
 /// - the screen switcher: FN + arrows walk the screen list in software mode, where the firmware stops doing it;
-/// - the tracker: the now-playing card (what TrackDeck did).
+/// - the tracker: the now-playing card (what TrackDeck did);
+/// - the mouse engine: the SCIMITAR's own button actions while SignalRGB holds it in software mode.
 /// DeckMapper and SlotDeck stay the windows where things are edited.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
@@ -14,6 +15,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Settings _settings = Settings.Load();
     private readonly ScreenController _screen = new() { Log = AppLog.Write };
     private readonly KeyEngine _engine = new() { Log = AppLog.Write };
+    private readonly MouseEngine _mouse = new() { Log = AppLog.Write };
     private readonly ScreenSwitcher _switcher;
     private readonly Tracker _tracker;
     private readonly SynchronizationContext _ui;
@@ -24,8 +26,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _keysStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _screenStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _cardStatus = new() { Enabled = false };
+    private readonly ToolStripMenuItem _mouseStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _dialMenu = new("Dial");
     private readonly ToolStripMenuItem _keysItem = new("Play my custom keys in software mode") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _mouseItem = new("Play my mouse buttons in software mode") { CheckOnClick = true };
     private readonly ToolStripMenuItem _screensItem = new("Switch screens with FN + arrows in software mode") { CheckOnClick = true };
     private readonly ToolStripMenuItem _cardItem = new("Now-playing card") { CheckOnClick = true };
     private readonly ToolStripMenuItem _cardMenu = new("Now-playing card options");
@@ -59,6 +63,7 @@ internal sealed class TrayApp : ApplicationContext
         };
         _engine.PlayKeys = _settings.PlayKeys;
         _engine.SwitchScreens = _settings.SwitchScreens;
+        _mouse.PlayButtons = _settings.PlayMouse;
         _engine.KeysTakenBy = Companions.KeysTakenBy;
         _engine.DialModeIndex = _settings.DialMode;
         _engine.DialModeChanged += () => _ui.Post(_ =>
@@ -78,14 +83,15 @@ internal sealed class TrayApp : ApplicationContext
         AppLog.Write("starting: tray icon added");
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowMenu(); };
         _tracker.Notice += msg => _ui.Post(_ => _tray.ShowBalloonTip(5000, "Admiral", msg, ToolTipIcon.Info), null);
-        foreach (var src in new Action<Action>[] { a => _engine.StatusChanged += a, a => _switcher.StatusChanged += a, a => _tracker.StatusChanged += a })
+        foreach (var src in new Action<Action>[] { a => _engine.StatusChanged += a, a => _mouse.StatusChanged += a, a => _switcher.StatusChanged += a, a => _tracker.StatusChanged += a })
             src(() => _ui.Post(_ => UpdateStatus(), null));
         UpdateStatus();
 
-        ListenFor(Companions.ReloadKeysEvent, () => { AppLog.Write("DeckMapper wrote new keys, reading them again"); _engine.Reload(); });
+        ListenFor(Companions.ReloadKeysEvent, () => { AppLog.Write("DeckMapper wrote new keys, reading them again"); _engine.Reload(); _mouse.Reload(); });
         ListenFor(Companions.ShowMenuEvent, () => _ui.Post(_ => ShowMenu(), null));
 
         _engine.Start();
+        _mouse.Start();
         _timer.Tick += async (_, _) =>
         {
             AppLog.UiDoing = "card update";
@@ -100,6 +106,7 @@ internal sealed class TrayApp : ApplicationContext
     private ContextMenuStrip BuildMenu()
     {
         _keysItem.Checked = _settings.PlayKeys;
+        _mouseItem.Checked = _settings.PlayMouse;
         _screensItem.Checked = _settings.SwitchScreens;
         _cardItem.Checked = _settings.NowPlaying;
         _spotifyOnlyItem.Checked = _settings.SpotifyOnly;
@@ -109,6 +116,7 @@ internal sealed class TrayApp : ApplicationContext
         UpdateIdleTimeItem();
 
         _keysItem.CheckedChanged += (_, _) => { _engine.PlayKeys = _settings.PlayKeys = _keysItem.Checked; _settings.Save(); };
+        _mouseItem.CheckedChanged += (_, _) => { _mouse.PlayButtons = _settings.PlayMouse = _mouseItem.Checked; _settings.Save(); };
         _screensItem.CheckedChanged += (_, _) => { _engine.SwitchScreens = _settings.SwitchScreens = _screensItem.Checked; _settings.Save(); UpdateStatus(); };
         _cardItem.CheckedChanged += async (_, _) => await SetCardAsync(_cardItem.Checked);
         _spotifyOnlyItem.CheckedChanged += (_, _) => { _tracker.SpotifyOnly = _settings.SpotifyOnly = _spotifyOnlyItem.Checked; _settings.Save(); };
@@ -136,11 +144,11 @@ internal sealed class TrayApp : ApplicationContext
         menu.Closed += (_, _) => AppLog.UiDoing = "idle";
         _dialMenu.DropDownOpening += (_, _) => UpdateDialMenu();
         UpdateDialMenu();
-        menu.Items.AddRange([_keysStatus, _screenStatus, _cardStatus, _dialMenu, new ToolStripSeparator()]);
+        menu.Items.AddRange([_keysStatus, _mouseStatus, _screenStatus, _cardStatus, _dialMenu, new ToolStripSeparator()]);
         menu.Items.Add("Open DeckMapper (keys)", null, (_, _) => Companions.Open("DeckMapper", _settings, null));
         menu.Items.Add("Open SlotDeck (screen slots)", null, (_, _) => Companions.Open("SlotDeck", _settings, null));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.AddRange([_keysItem, _screensItem, _cardItem, _cardMenu, new ToolStripSeparator(), _startupItem]);
+        menu.Items.AddRange([_keysItem, _mouseItem, _screensItem, _cardItem, _cardMenu, new ToolStripSeparator(), _startupItem]);
         menu.Items.Add("Open log", null, (_, _) => { try { System.Diagnostics.Process.Start("notepad.exe", AppPaths.LogFile); } catch { } });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit (restore my screen)", null, async (_, _) => await ExitAsync());
@@ -187,6 +195,7 @@ internal sealed class TrayApp : ApplicationContext
         _keysItem.Text = taken == null ? KeysItemText : KeysItemText + " (" + Lower(taken) + ")";
         if (_dialMenu.DropDown.Visible == false) UpdateDialMenu();
         _keysStatus.Text = "Keys: " + Short(_engine.Status);
+        _mouseStatus.Text = "Mouse: " + Short(_mouse.Status);
         _screenStatus.Text = "Screen: " + Short(!_settings.SwitchScreens ? "FN + arrows off in Admiral"
             : _engine.Active ? _switcher.Status : "The keyboard switches screens itself");
         _cardStatus.Text = "Card: " + Short(_tracker.Status);
@@ -306,6 +315,8 @@ internal sealed class TrayApp : ApplicationContext
         AppLog.Write("exiting");
         await _engine.StopAsync();
         _engine.Dispose();
+        await _mouse.StopAsync();
+        _mouse.Dispose();
 
         // Put the user's screen back, but never let a stuck keyboard keep Admiral alive.
         string? error = null;

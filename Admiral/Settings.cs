@@ -41,6 +41,8 @@ internal static class AppLog
 internal sealed class Settings
 {
     public bool PlayKeys { get; set; } = true;
+    /// <summary>Play the SCIMITAR's own button actions while it's in software mode on its cable.</summary>
+    public bool PlayMouse { get; set; } = true;
     public bool SwitchScreens { get; set; } = true;
     public bool NowPlaying { get; set; } = true;
     public bool SpotifyOnly { get; set; } = true;

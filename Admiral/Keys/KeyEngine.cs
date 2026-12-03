@@ -26,7 +26,7 @@ internal sealed partial class KeyEngine : IDisposable
     /// <summary>What we pressed for each physical key, so its release undoes exactly that.</summary>
     private readonly Dictionary<byte, Held> _held = [];
 
-    private sealed class Held
+    internal sealed class Held
     {
         public List<ushort> Keys = [];
         public List<ushort> Media = [];
@@ -252,7 +252,7 @@ internal sealed partial class KeyEngine : IDisposable
     }
 
     /// <summary>Starts an action (keys down, media down, macro playing) and returns what to undo on release.</summary>
-    private static Held? Begin(KeyAction action)
+    internal static Held? Begin(KeyAction action)
     {
         var held = new Held();
         switch (action.Kind)
@@ -288,7 +288,7 @@ internal sealed partial class KeyEngine : IDisposable
         if (_held.Remove(id, out var h)) End(h);
     }
 
-    private static void End(Held h)
+    internal static void End(Held h)
     {
         for (int i = h.Keys.Count - 1; i >= 0; i--) InputSender.KeyUp(h.Keys[i]);
         foreach (var m in h.Media) InputSender.Media(m, up: true);
