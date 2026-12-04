@@ -316,7 +316,8 @@ public sealed class KeyStore : IDisposable
         if (header == MacroHeader)
             return Macro.Decode(d, false) is { } m ? KeyAction.FromMacro(m) : new(ActionKind.Kept, [], "Macro (made in Web Hub)");
         if (header == TextHeader) return new(ActionKind.Kept, [], "Text (made in Web Hub)");
-        if (header != RemapHeader || d.Length < 10) return new(ActionKind.Kept, [], "Unknown action");
+        // A mouse-button action is 9 bytes (DeckMapper writes it that way too); key and media actions are longer.
+        if (header != RemapHeader || d.Length < 9) return new(ActionKind.Kept, [], "Unknown action");
         switch (d[2])
         {
             case 1:
