@@ -10,11 +10,14 @@ internal static class AppPaths
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Admiral");
 
     public static string LogFile => Path.Combine(Data, "log.txt");
+    /// <summary>The previous log, kept when <see cref="LogFile"/> gets too big.</summary>
+    public static string OldLogFile => Path.Combine(Data, "log-old.txt");
 }
 
 internal static class AppLog
 {
     private static readonly object Gate = new();
+    private static readonly Dictionary<string, DateTime> LastProblem = [];
 
     /// <summary>What the tray (UI thread) is busy with, for the watchdog's report.</summary>
     public static volatile string UiDoing = "starting";
@@ -27,9 +30,16 @@ internal static class AppLog
         {
             lock (Gate)
             {
+                // A problem that keeps coming back (the engines retry every few seconds) is written once per 10 minutes,
+                // so it can't push what caused it out of the log.
+                if ((s.StartsWith("engine: ") || s.StartsWith("mouse engine: ")) && !s.Contains(": loaded "))
+                {
+                    if (LastProblem.TryGetValue(s, out var at) && DateTime.Now - at < TimeSpan.FromMinutes(10)) return;
+                    LastProblem[s] = DateTime.Now;
+                }
                 Directory.CreateDirectory(AppPaths.Data);
                 var fi = new FileInfo(AppPaths.LogFile);
-                if (fi.Exists && fi.Length > 512 * 1024) fi.Delete();
+                if (fi.Exists && fi.Length > 512 * 1024) File.Move(AppPaths.LogFile, AppPaths.OldLogFile, overwrite: true);
                 File.AppendAllText(AppPaths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {s}{Environment.NewLine}");
             }
         }
